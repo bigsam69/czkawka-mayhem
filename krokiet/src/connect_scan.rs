@@ -19,7 +19,7 @@ mod tab_state;
 mod temporary_files;
 mod video_optimizer;
 
-use std::sync::{Arc, Mutex, atomic::AtomicBool};
+use std::{path::PathBuf, sync::{Arc, Mutex, atomic::AtomicBool}};
 
 use chrono::{Local, TimeZone, Utc};
 use crossbeam_channel::{Sender, unbounded};
@@ -206,8 +206,20 @@ fn set_common_settings<T>(component: &mut T, custom_settings: &SettingsCustom)
 where
     T: CommonData,
 {
-    component.set_included_paths(custom_settings.included_paths.clone());
-    component.set_reference_paths(custom_settings.included_paths_referenced.clone());
+    let enabled_included_paths: Vec<PathBuf> = custom_settings
+        .included_paths
+        .iter()
+        .filter(|p| !custom_settings.included_paths_disabled.contains(p))
+        .cloned()
+        .collect();
+    let enabled_reference_paths: Vec<PathBuf> = custom_settings
+        .included_paths_referenced
+        .iter()
+        .filter(|p| !custom_settings.included_paths_disabled.contains(p))
+        .cloned()
+        .collect();
+    component.set_included_paths(enabled_included_paths);
+    component.set_reference_paths(enabled_reference_paths);
     component.set_excluded_paths(custom_settings.excluded_paths.clone());
     component.set_recursive_search(custom_settings.recursive_search);
     component.set_minimal_file_size(custom_settings.minimum_file_size as u64 * 1024);

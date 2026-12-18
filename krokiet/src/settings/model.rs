@@ -54,6 +54,8 @@ pub struct SettingsCustom {
     pub included_paths: Vec<PathBuf>,
     #[serde(default)]
     pub included_paths_referenced: Vec<PathBuf>,
+    #[serde(default)]
+    pub included_paths_disabled: Vec<PathBuf>,
     #[serde(default = "default_excluded_paths")]
     pub excluded_paths: Vec<PathBuf>,
     #[serde(default = "default_excluded_items")]
@@ -663,5 +665,16 @@ impl Default for SavedCustomSelectTabState {
             leave_one_in_group: true,
             columns: Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn included_paths_disabled_defaults_to_empty_for_old_presets() {
+        let settings = SettingsCustom::default();
+        assert!(settings.included_paths_disabled.is_empty());
     }
 }

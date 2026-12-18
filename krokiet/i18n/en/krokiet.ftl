@@ -167,6 +167,7 @@ included_paths = Included Paths
 excluded_paths = Excluded Paths
 ref = Ref
 path = Path
+path_enabled = Use
 tool_duplicate_files = Duplicate Files
 tool_empty_folders = Empty Folders
 tool_big_files = Big Files

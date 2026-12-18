@@ -795,8 +795,13 @@ impl ActiveTab {
 pub(crate) fn create_included_paths_model_from_pathbuf(
     items: &[PathBuf],
     referenced: &[PathBuf],
+    disabled: &[PathBuf],
 ) -> ModelRc<IncludedPathsModel> {
     let referenced_as_string = referenced
+        .iter()
+        .map(|x| x.to_string_lossy().to_string())
+        .collect::<Vec<_>>();
+    let disabled_as_string = disabled
         .iter()
         .map(|x| x.to_string_lossy().to_string())
         .collect::<Vec<_>>();
@@ -808,6 +813,7 @@ pub(crate) fn create_included_paths_model_from_pathbuf(
                 path: x.to_string_lossy().to_string().into(),
                 referenced_path: referenced_as_string.contains(&path_as_string),
                 focused_row: false,
+                enabled: !disabled_as_string.contains(&path_as_string),
             }
         })
         .collect::<Vec<_>>();
@@ -827,12 +833,19 @@ pub(crate) fn create_excluded_paths_model_from_pathbuf(items: &[PathBuf]) -> Mod
 
 pub(crate) fn check_if_there_are_any_included_folders(app: &MainWindow) -> bool {
     let included = app.global::<Settings>().get_included_paths_model();
-    included.iter().count() > 0
+    included.iter().any(|x| x.enabled)
 }
 
 pub(crate) fn check_if_all_included_dirs_are_referenced(app: &MainWindow) -> bool {
     let included = app.global::<Settings>().get_included_paths_model();
-    included.iter().all(|x| x.referenced_path)
+    let mut has_enabled = false;
+    for item in included.iter().filter(|x| x.enabled) {
+        has_enabled = true;
+        if !item.referenced_path {
+            return false;
+        }
+    }
+    has_enabled
 }
 
 pub(crate) fn create_vec_model_from_vec_string(items: Vec<String>) -> VecModel<SharedString> {
@@ -898,5 +911,27 @@ mod test {
             let end_value = super::connect_i32_into_u64(part1, part2);
             assert_eq!(start_value, end_value);
         }
+    }
+
+    #[test]
+    fn test_create_included_paths_model_enabled_and_referenced() {
+        use std::path::PathBuf;
+
+        use slint::Model;
+
+        use super::create_included_paths_model_from_pathbuf;
+
+        let items = vec![PathBuf::from("/a"), PathBuf::from("/b"), PathBuf::from("/c")];
+        let referenced = vec![PathBuf::from("/b")];
+        let disabled = vec![PathBuf::from("/c")];
+        let model = create_included_paths_model_from_pathbuf(&items, &referenced, &disabled);
+        let rows: Vec<_> = model.iter().collect();
+        assert_eq!(rows.len(), 3);
+        assert!(rows[0].enabled);
+        assert!(!rows[0].referenced_path);
+        assert!(rows[1].enabled);
+        assert!(rows[1].referenced_path);
+        assert!(!rows[2].enabled);
+        assert!(!rows[2].referenced_path);
     }
 }
