@@ -11,9 +11,19 @@ env:
 jobs:
   build-krokiet-windows:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+
+      - name: Determine Krokiet version
+        id: version
+        run: |
+          VERSION=$(grep -m1 '^version' krokiet/Cargo.toml | sed -E 's/version *= *"([^"]+)".*/\1/')
+          if [ -z "$VERSION" ]; then echo "::error::Could not determine Krokiet version"; exit 1; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Krokiet version: $VERSION"
 
       - name: Install MinGW cross-compiler (and Wine for icon)
         run: |
@@ -35,15 +45,37 @@ jobs:
         run: |
           cargo build --release --target x86_64-pc-windows-gnu --bin krokiet
 
+      - name: Rename exe to krokiet-windows-<version>.exe
+        run: |
+          mv target/x86_64-pc-windows-gnu/release/krokiet.exe \
+             "target/x86_64-pc-windows-gnu/release/krokiet-windows-${{ steps.version.outputs.version }}.exe"
+
       - name: Embed Krokiet icon (optional)
         run: |
           curl -L https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe -o rcedit-x64.exe
           export WINEPREFIX=$(mktemp -d)
-          wine rcedit-x64.exe target/x86_64-pc-windows-gnu/release/krokiet.exe --set-icon krokiet/icons/krokiet_logo_flag.ico || true
+          wine rcedit-x64.exe "target/x86_64-pc-windows-gnu/release/krokiet-windows-${{ steps.version.outputs.version }}.exe" --set-icon krokiet/icons/krokiet_logo_flag.ico || true
 
-      - name: Upload krokiet.exe
+      - name: Upload krokiet-windows-<version>.exe artifact
         uses: actions/upload-artifact@v6
         with:
-          name: krokiet-windows-${{ github.sha }}
-          path: target/x86_64-pc-windows-gnu/release/krokiet.exe
+          name: krokiet-windows-${{ steps.version.outputs.version }}
+          path: target/x86_64-pc-windows-gnu/release/krokiet-windows-${{ steps.version.outputs.version }}.exe
           if-no-files-found: error
+
+      - name: Create GitHub release with exe
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          EXE="target/x86_64-pc-windows-gnu/release/krokiet-windows-${VERSION}.exe"
+          TAG="v${VERSION}-run${{ github.run_number }}"
+          TITLE="Krokiet Windows ${VERSION} (run ${{ github.run_number }})"
+          NOTES="Automated Windows build of Krokiet ${VERSION} from commit ${{ github.sha }}.
+          Download krokiet-windows-${VERSION}.exe below and run it directly - no installation needed."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists (re-run), uploading exe with --clobber"
+            gh release upload "$TAG" "$EXE" --clobber
+          else
+            gh release create "$TAG" "$EXE" --title "$TITLE" --notes "$NOTES"
+          fi
