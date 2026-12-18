@@ -1,4 +1,7 @@
 <div align="center"><img src="https://github.com/user-attachments/assets/f5e4b290-d001-4cf4-9f52-dab65a30e441" alt="krokiet_logo" width="600" /></div>
+
+> **Personal fork notice:** This repository (`bigsam69/czkawka-mayhem`) is a personal fork of [qarmin/czkawka](https://github.com/qarmin/czkawka), modified only to build Krokiet for Windows on GitHub Actions and to add small personal features. It is **not** the official upstream project — for upstream releases, documentation and support, please visit [qarmin/czkawka](https://github.com/qarmin/czkawka).
+> Pull requests and issues (including feature requests) are disabled here. Ready-to-run Windows builds (`krokiet-windows-<version>.exe`) are published under [Releases](https://github.com/bigsam69/czkawka-mayhem/releases).
      
 **Krokiet** ((IPA: [ˈkrɔcɛt]), "croquette" in Polish) new generation GUI frontend, simple, multiplatform, fast and free app to remove unnecessary files from your computer.
 
