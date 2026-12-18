@@ -1,0 +1,49 @@
+name: Build Krokiet (Windows Only)
+
+on:
+  push:
+    branches: [ my-feature ]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-krokiet-windows:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install MinGW cross-compiler (and Wine for icon)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mingw-w64 mingw-w64-x86-64-dev curl wine
+
+      - name: Setup Rust for Windows target
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup target add x86_64-pc-windows-gnu
+
+      - name: Enable LTO for smaller, faster binary
+        run: |
+          sed -i 's/#lto = /lto = /g' Cargo.toml
+          sed -i 's/#codegen-units /codegen-units /g' Cargo.toml
+
+      - name: Compile Krokiet Release (.exe)
+        run: |
+          cargo build --release --target x86_64-pc-windows-gnu --bin krokiet
+
+      - name: Embed Krokiet icon (optional)
+        run: |
+          curl -L https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe -o rcedit-x64.exe
+          export WINEPREFIX=$(mktemp -d)
+          wine rcedit-x64.exe target/x86_64-pc-windows-gnu/release/krokiet.exe --set-icon krokiet/icons/krokiet_logo_flag.ico || true
+
+      - name: Upload krokiet.exe
+        uses: actions/upload-artifact@v6
+        with:
+          name: krokiet-windows-${{ github.sha }}
+          path: target/x86_64-pc-windows-gnu/release/krokiet.exe
+          if-no-files-found: error
