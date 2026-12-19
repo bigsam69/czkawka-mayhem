@@ -11,7 +11,7 @@ use std::{
 };
 
 use bincode::Options;
-pub use cleaning::{CacheCleaningStatistics, CacheProgressCleaning, clean_all_cache_files};
+pub use cleaning::{CacheCleaningStatistics, CacheProgressCleaning, clean_all_cache_files, clean_expired_cache_files};
 use fun_time::fun_time;
 use humansize::{BINARY, format_size};
 use indexmap::IndexMap;
@@ -43,10 +43,13 @@ pub(crate) const CACHE_EXIF_VERSION: u8 = 130;
 const MEMORY_LIMIT: u64 = 8 * 1024 * 1024 * 1024;
 const CLEANING_TIMESTAMPS_FILE: &str = "cleaning_timestamps.json";
 
+/// Cache files (and video thumbnails) older than this are deleted by the 14-day cleanup.
+pub const CACHE_MAX_AGE_SECONDS: u64 = 14 * 24 * 60 * 60;
+
 static CACHE_CLEANING_INTERVAL_SECONDS: Lazy<u64> = Lazy::new(|| {
     option_env!("CZKAWKA_CACHE_CLEANING_INTERVAL_SECONDS")
         .and_then(|s| s.parse::<u64>().ok())
-        .unwrap_or(7 * 24 * 60 * 60)
+        .unwrap_or(CACHE_MAX_AGE_SECONDS)
 });
 
 fn get_cache_size(file_name: &Path) -> String {

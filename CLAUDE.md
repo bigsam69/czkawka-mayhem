@@ -2,6 +2,23 @@
 
 Cargo workspace (edition 2024) of a file cleaner with many scanning tools: duplicates, similar images/videos/music, empty files and folders, broken files, bad names/extensions, big files, EXIF remover, video optimizer, disk usage. Everything (code, comments, docs, commits) is in **English**.
 
+## Fork Notice & Extra Features
+
+This repository (`bigsam69/czkawka-mayhem`) is a personal fork of [qarmin/czkawka](https://github.com/qarmin/czkawka), **not** the official upstream project (see also `README.md`).
+
+On Windows, `AGENTS.md` is a git symlink stub pointing to `CLAUDE.md` - always edit `CLAUDE.md`, never the `AGENTS.md` stub.
+
+**Standing rule:** Whenever a new fork-only feature or behavior change is added to this repository, update the list below in the same change.
+
+**Builds:** Windows Krokiet builds are handled by GitHub Actions (`.github/workflows/krokiet-windows-only.yml`) on every push to `my-feature` - no local Rust/`just` toolchain is needed, just commit (`[AI] ...`) and push this branch to build and publish `krokiet-windows-<version>.exe`.
+
+Extra features in this fork (beyond upstream `qarmin/czkawka`):
+- **Windows-only Krokiet CI & Releases** (`.github/workflows/krokiet-windows-only.yml`, `d7b9cb21`, `3462c110`): builds and publishes versioned `krokiet-windows-<version>.exe` releases on GitHub Actions.
+- **Personal fork notice in README** (`README.md`, `6ec99c9c`): marks the repository as a personal fork with links to Releases.
+- **Enabled checkbox for included folders** (`e5efb2b3`): adds a per-path `"Use"` checkbox with dimmed text when disabled; disabled paths are excluded from scans and persisted as `included_paths_disabled: Vec<PathBuf>` in Krokiet settings.
+- **Faster Similar Videos visual scan** (`czkawka_core/src/tools/similar_videos/core.rs`): reuses `similario_core`'s `VideoSignature.metadata` in `read_video_properties` to skip the redundant second `ffprobe` per uncached video, and preserves hash/cancellation errors instead of overwriting them.
+- **14-day video thumbnail and cache cleanup** (`krokiet/src/clear_outdated_video_thumbnails.rs`, `krokiet/src/main.rs`, `czkawka_core/src/common/cache/`): deletes unused video thumbnails and cache files older than 14 days at startup (and during manual Clean Outdated Cache), raises the default automatic cache-cleaning interval from 7 to 14 days, and notes both policies in the Krokiet Settings and Clean Cache UI.
+
 | Crate | Role |
 |-------|------|
 | `czkawka_core` | scanning engine shared by all frontends, no UI |

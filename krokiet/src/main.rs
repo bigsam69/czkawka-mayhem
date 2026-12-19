@@ -275,6 +275,12 @@ fn main() {
 
     clear_outdated_video_thumbnails(&app);
 
+    if crate::settings::collect_settings(&app).delete_outdated_cache_entries {
+        std::thread::spawn(|| {
+            czkawka_core::common::cache::clean_expired_cache_files(czkawka_core::common::cache::CACHE_MAX_AGE_SECONDS);
+        });
+    }
+
     // Popups gather their size, after starting/closing popup at least once
     // This is simpler solution, than setting sizes of popups manually for each language
     app.invoke_initialize_popup_sizes();

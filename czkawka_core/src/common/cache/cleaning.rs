@@ -1,17 +1,18 @@
 use std::{
     fs,
     io::{BufReader, BufWriter},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    time::SystemTime,
 };
 
 use bincode::Options;
 use crossbeam_channel::Sender;
 use fun_time::fun_time;
-use log::{debug, error};
+use log::{debug, error, info, warn};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -19,7 +20,7 @@ use crate::{
     common::{
         cache::{
             CACHE_BROKEN_FILES_VERSION, CACHE_CLEANING_INTERVAL_SECONDS, CACHE_DUPLICATE_PREHASH_VERSION,
-            CACHE_DUPLICATE_VERSION, CACHE_EXIF_VERSION, CACHE_IMAGE_VERSION, CACHE_VERSION,
+            CACHE_DUPLICATE_VERSION, CACHE_EXIF_VERSION, CACHE_IMAGE_VERSION, CACHE_MAX_AGE_SECONDS, CACHE_VERSION,
             CACHE_VIDEO_OPTIMIZE_VERSION, CACHE_VIDEO_VERSION, CLEANING_TIMESTAMPS_FILE, MEMORY_LIMIT,
         },
         config_cache_path::get_config_cache_path,
@@ -227,6 +228,112 @@ impl CacheType {
     }
 }
 
+fn cache_json_twin_path(bin_path: &Path) -> PathBuf {
+    bin_path.with_extension("json")
+}
+
+fn is_cache_bin_filename(file_name: &str) -> bool {
+    Path::new(file_name).extension().is_some_and(|ext| ext == "bin") && CacheType::from_filename(file_name).is_some()
+}
+
+fn is_file_older_than(path: &Path, max_age_secs: u64) -> bool {
+    let Ok(metadata) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    if !metadata.is_file() {
+        return false;
+    }
+    let Ok(modified) = metadata.modified() else {
+        return false;
+    };
+    // Clock skew (modified in the future) returns Err -> treat as not expired.
+    SystemTime::now()
+        .duration_since(modified)
+        .is_ok_and(|age| age.as_secs() > max_age_secs)
+}
+
+fn remove_expired_cache_file_and_twin(bin_path: &Path) -> (u64, u64, Vec<String>) {
+    let mut bytes_before = 0u64;
+    let mut bytes_after = 0u64;
+    let mut errors = Vec::new();
+
+    let bin_size = fs::symlink_metadata(bin_path).map_or(0, |m| m.len());
+    bytes_before += bin_size;
+    if let Err(e) = fs::remove_file(bin_path) {
+        bytes_after += bin_size;
+        errors.push(format!(
+            "Failed to delete expired cache file \"{}\": {e}",
+            bin_path.to_string_lossy()
+        ));
+        return (bytes_before, bytes_after, errors);
+    }
+
+    let json_path = cache_json_twin_path(bin_path);
+    if let Ok(json_meta) = fs::symlink_metadata(&json_path)
+        && json_meta.is_file()
+    {
+        let json_size = json_meta.len();
+        bytes_before += json_size;
+        if let Err(e) = fs::remove_file(&json_path) {
+            bytes_after += json_size;
+            errors.push(format!(
+                "Failed to delete expired cache JSON file \"{}\": {e}",
+                json_path.to_string_lossy()
+            ));
+        }
+    }
+
+    (bytes_before, bytes_after, errors)
+}
+
+fn clean_expired_cache_files_in_dir(cache_dir: &Path, max_age_secs: u64) -> Vec<String> {
+    let mut errors = Vec::new();
+    let Ok(entries) = fs::read_dir(cache_dir) else {
+        return errors;
+    };
+
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_file() {
+            continue;
+        }
+        let file_name = entry.file_name();
+        let Some(file_name_str) = file_name.to_str() else {
+            continue;
+        };
+        if !is_cache_bin_filename(file_name_str) {
+            continue;
+        }
+        let path = entry.path();
+        if !is_file_older_than(&path, max_age_secs) {
+            continue;
+        }
+        let (_, _, file_errors) = remove_expired_cache_file_and_twin(&path);
+        if file_errors.is_empty() {
+            info!("Deleted expired cache file (> {}s old): {}", max_age_secs, path.to_string_lossy());
+        }
+        errors.extend(file_errors);
+    }
+
+    errors
+}
+
+/// Deletes cache files (and their JSON twins) whose modification time is older than `max_age_secs`.
+pub fn clean_expired_cache_files(max_age_secs: u64) {
+    let Some(config_cache_path) = get_config_cache_path() else {
+        return;
+    };
+    let cache_dir = &config_cache_path.cache_folder;
+    if !cache_dir.is_dir() {
+        return;
+    }
+    for err in clean_expired_cache_files_in_dir(cache_dir, max_age_secs) {
+        warn!("{err}");
+    }
+}
+
 #[fun_time(message = "clean_all_cache_files", level = "debug")]
 pub fn clean_all_cache_files(
     stop_flag: &Arc<AtomicBool>,
@@ -308,6 +415,24 @@ pub fn clean_all_cache_files(
 
         checked_entries.store(0, Ordering::Relaxed);
         all_entries.store(0, Ordering::Relaxed);
+
+        if is_file_older_than(&path, CACHE_MAX_AGE_SECONDS) {
+            let (before, after, remove_errors) = remove_expired_cache_file_and_twin(&path);
+            stats.total_size_before += before;
+            stats.total_size_after += after;
+            if remove_errors.is_empty() {
+                stats.successfully_cleaned += 1;
+                info!(
+                    "Deleted expired cache file (> {}s old): {}",
+                    CACHE_MAX_AGE_SECONDS,
+                    path.to_string_lossy()
+                );
+            } else {
+                stats.files_with_errors += 1;
+                stats.errors.extend(remove_errors);
+            }
+            continue;
+        }
 
         let result = match cache_type {
             CacheType::Duplicates => {
@@ -820,5 +945,65 @@ mod tests {
         assert_eq!(deserialized.timestamps[0].last_cleaned_timestamp, 1000);
         assert_eq!(deserialized.timestamps[1].cache_file_name, "cache2.bin");
         assert_eq!(deserialized.timestamps[1].last_cleaned_timestamp, 2000);
+    }
+
+    #[test]
+    fn test_clean_expired_cache_files_in_dir_deletes_only_expired_cache_files() {
+        use std::time::Duration;
+
+        let dir = TempDir::new().unwrap();
+        let now = SystemTime::now();
+        let old_time = now - Duration::from_secs(CACHE_MAX_AGE_SECONDS + 60);
+        let fresh_time = now - Duration::from_secs(CACHE_MAX_AGE_SECONDS - 60);
+        let future_time = now + Duration::from_secs(3600);
+
+        let write_with_mtime = |name: &str, mtime: SystemTime| {
+            let path = dir.path().join(name);
+            fs::write(&path, "data").unwrap();
+            fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(mtime)
+                .unwrap();
+            path
+        };
+
+        let expired_bin = format!("cache_duplicates_hash_{CACHE_DUPLICATE_VERSION}.bin");
+        let expired_json = format!("cache_duplicates_hash_{CACHE_DUPLICATE_VERSION}.json");
+        let fresh_bin = format!("cache_duplicates_size_{CACHE_DUPLICATE_VERSION}.bin");
+        let future_bin = format!("cache_same_music_tags_{CACHE_VERSION}.bin");
+
+        write_with_mtime(&expired_bin, old_time);
+        write_with_mtime(&expired_json, old_time);
+        write_with_mtime(&fresh_bin, fresh_time);
+        write_with_mtime(&future_bin, future_time);
+        write_with_mtime("unrelated.bin", old_time);
+        write_with_mtime(CLEANING_TIMESTAMPS_FILE, old_time);
+
+        let thumbs_dir = dir.path().join("video_thumbnails");
+        fs::create_dir(&thumbs_dir).unwrap();
+        let thumb = thumbs_dir.join("old.jpg");
+        fs::write(&thumb, "thumb").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&thumb)
+            .unwrap()
+            .set_modified(old_time)
+            .unwrap();
+
+        let errors = clean_expired_cache_files_in_dir(dir.path(), CACHE_MAX_AGE_SECONDS);
+
+        assert!(errors.is_empty(), "Unexpected errors: {errors:?}");
+        assert!(!dir.path().join(&expired_bin).exists(), "Expired cache bin should be deleted");
+        assert!(!dir.path().join(&expired_json).exists(), "Expired cache json twin should be deleted");
+        assert!(dir.path().join(&fresh_bin).exists(), "Fresh cache bin should be kept");
+        assert!(dir.path().join(&future_bin).exists(), "Future-dated cache bin should be kept");
+        assert!(dir.path().join("unrelated.bin").exists(), "Unrelated file should be kept");
+        assert!(
+            dir.path().join(CLEANING_TIMESTAMPS_FILE).exists(),
+            "Cleaning timestamps file should be kept"
+        );
+        assert!(thumb.exists(), "Thumbnail in subfolder should be kept by cache cleaner");
     }
 }

@@ -250,7 +250,7 @@ Toggle at the top: **Compare by audio fingerprint** - switches between visual an
 - Thumbnail position in video (%) (default 10)
 - Generate thumbnail grid instead of single image
 - Number of tiles per side in thumbnail grid
-- Delete unused video thumbnails older than 7 days at app startup
+- Delete unused video thumbnails older than 14 days at app startup
 
 ### Music Duplicates
 
@@ -389,7 +389,7 @@ Open settings via the gear icon at the bottom of the left panel. Settings is a s
 - **Thread number** - CPU threads to use, 0 means all; requires restart to take effect
 - **Use cache** - enable/disable hash and thumbnail cache
 - **Use prehash** (Duplicate Files section) - cache partial hashes of large files to speed up re-scans
-- **Delete automatically outdated cache entries** - auto-clean stale cache records (verified at most once per week, timestamps in `cleaning_timestamps.json` in the cache folder). The **Clean outdated cache** button removes entries of files that no longer exist or changed
+- **Delete automatically outdated cache entries** - auto-clean stale cache records (verified at most once per 14 days, timestamps in `cleaning_timestamps.json` in the cache folder) and delete cache files older than 14 days at app startup. The **Clean outdated cache** button removes entries of files that no longer exist or changed, and deletes cache files older than 14 days
 - **Application scale** - manual UI scale factor; works only when **Use manual application scale** is checked (otherwise DPI scaling is automatic); requires restart to take effect
 
 ### Presets

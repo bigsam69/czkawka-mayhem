@@ -171,7 +171,23 @@ impl SimilarVideos {
         file_entry
     }
 
-    fn read_video_properties(mut file_entry: VideosEntry) -> VideosEntry {
+    pub(crate) fn read_video_properties(mut file_entry: VideosEntry) -> VideosEntry {
+        // Preserve hash/cancellation errors and avoid spawning a doomed ffprobe.
+        if !file_entry.error.is_empty() {
+            return file_entry;
+        }
+
+        // Reuse metadata already probed by similario_core to avoid a second ffprobe per file.
+        if let Some(meta) = file_entry.signature.as_ref().and_then(|s| s.metadata.as_ref()) {
+            file_entry.fps = meta.fps;
+            file_entry.codec = meta.codec.clone();
+            file_entry.bitrate = meta.bitrate_bps;
+            file_entry.width = meta.width;
+            file_entry.height = meta.height;
+            file_entry.duration = Some(meta.duration_secs);
+            return file_entry;
+        }
+
         match VideoMetadata::from_path(&file_entry.path) {
             Ok(metadata) => {
                 file_entry.fps = metadata.fps;

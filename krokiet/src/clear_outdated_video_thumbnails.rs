@@ -6,7 +6,7 @@ use log::{debug, error, info};
 
 use crate::{MainWindow, settings::collect_settings};
 
-const DURATION_BEFORE_CLEANING_SECS: u64 = 7 * 24 * 60 * 60; // 7 days
+const DURATION_BEFORE_CLEANING_SECS: u64 = 14 * 24 * 60 * 60; // 14 days
 
 pub fn clear_outdated_video_thumbnails(app: &MainWindow) {
     let settings_custom = collect_settings(app);

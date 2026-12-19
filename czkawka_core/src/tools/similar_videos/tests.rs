@@ -257,3 +257,63 @@ fn test_similar_videos_reference_mode_deletes_only_non_reference() {
     assert!(reference.exists(), "Reference video must be kept");
     assert!(!duplicate.exists(), "Non-reference duplicate must be deleted (#1643)");
 }
+
+fn make_videos_entry(path: &std::path::Path, error: &str) -> crate::tools::similar_videos::VideosEntry {
+    crate::tools::similar_videos::VideosEntry {
+        path: path.to_path_buf(),
+        size: 0,
+        modified_date: 0,
+        signature: None,
+        error: error.to_string(),
+        fps: None,
+        codec: None,
+        bitrate: None,
+        width: None,
+        height: None,
+        duration: None,
+        thumbnail_path: None,
+    }
+}
+
+#[test]
+fn test_read_video_properties_reuses_signature_metadata_without_ffprobe() {
+    // Path does not exist, so returning without an ffprobe error proves the cached
+    // signature metadata was reused instead of probing the file again.
+    let path = PathBuf::from("nonexistent_video_for_metadata_test.mp4");
+    let mut entry = make_videos_entry(&path, "");
+    entry.signature = Some(similario_core::VideoSignature {
+        path: path.clone(),
+        duration_ms: 12_345,
+        aspect_ratio: 16.0 / 9.0,
+        visual_hashes: Vec::new(),
+        audio_fingerprint: None,
+        metadata: Some(similario_core::metadata::VideoMetadata {
+            duration_secs: 12.345,
+            fps: Some(29.97),
+            codec: Some("h265".to_string()),
+            bitrate_bps: Some(2_500_000),
+            width: Some(1920),
+            height: Some(1080),
+        }),
+    });
+
+    let entry = SimilarVideos::read_video_properties(entry);
+
+    assert!(entry.error.is_empty(), "Should reuse signature metadata, got error: {}", entry.error);
+    assert_eq!(entry.fps, Some(29.97));
+    assert_eq!(entry.codec.as_deref(), Some("h265"));
+    assert_eq!(entry.bitrate, Some(2_500_000));
+    assert_eq!(entry.width, Some(1920));
+    assert_eq!(entry.height, Some(1080));
+    assert_eq!(entry.duration, Some(12.345));
+}
+
+#[test]
+fn test_read_video_properties_preserves_existing_error() {
+    let path = PathBuf::from("nonexistent_video_for_error_test.mp4");
+    let entry = make_videos_entry(&path, "hash failed");
+
+    let entry = SimilarVideos::read_video_properties(entry);
+
+    assert_eq!(entry.error, "hash failed");
+}
